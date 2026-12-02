@@ -1,0 +1,67 @@
+[project]
+name = "autonomous-incident-investigator"
+version = "0.1.0"
+description = "Multi-agent platform that investigates production incidents."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "aii-api",
+    "aii-core",
+    "aii-llm",
+    "aii-schemas",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/*"]
+
+[tool.uv.sources]
+aii-core = { workspace = true }
+aii-schemas = { workspace = true }
+aii-llm = { workspace = true }
+aii-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "asyncpg-stubs>=0.32.0",
+    "httpx>=0.29.0",
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "PT", "N"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["aii_core", "aii_schemas", "aii_llm", "aii_api"]
+
+[tool.pyright]
+include = ["packages", "apps", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers -m 'not llm'"
+markers = [
+    "integration: needs Postgres and Redis (from `make up` or CI services)",
+    "llm: calls the real Gemini API; run with `make test-llm`",
+]

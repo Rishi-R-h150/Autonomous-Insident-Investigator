@@ -19,3 +19,6 @@ htmlcov/
 .idea/
 .vscode/
 .DS_Store
+
+# Local documentation. docs/BUILD_PLAN.md is already tracked and stays in git.
+docs/

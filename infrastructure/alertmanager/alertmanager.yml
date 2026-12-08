@@ -1,0 +1,14 @@
+# Sends every alert to the platform API. The endpoint is a stub until Phase 3,
+# when it starts creating incidents.
+route:
+  receiver: investigator
+  group_by: [alertname, service]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: investigator
+    webhook_configs:
+      - url: http://api:8000/api/v1/alerts/prometheus
+        send_resolved: true

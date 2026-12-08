@@ -1,5 +1,9 @@
 name: aii
 
+include:
+  - infrastructure/observability.compose.yml
+  - sandbox/compose.yml
+
 services:
   postgres:
     # pgvector image so Phase 5 can add vector search without a migration of images.

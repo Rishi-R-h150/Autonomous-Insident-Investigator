@@ -33,3 +33,21 @@ def test_readyz_503_when_a_dependency_is_down() -> None:
         res = client.get("/readyz")
     assert res.status_code == 503
     assert res.json()["checks"]["redis"] == "ConnectionError"
+
+
+def test_alertmanager_webhook_accepts_alerts() -> None:
+    payload = {
+        "status": "firing",
+        "alerts": [
+            {
+                "status": "firing",
+                "labels": {"alertname": "CheckoutHighErrorRate", "service": "checkout"},
+                "startsAt": "2026-11-28T10:30:00Z",
+                "fingerprint": "abc",
+            }
+        ],
+    }
+    with TestClient(create_app(checks=[_ok_pg])) as client:
+        res = client.post("/api/v1/alerts/prometheus", json=payload)
+    assert res.status_code == 202
+    assert res.json() == {"received": 1}

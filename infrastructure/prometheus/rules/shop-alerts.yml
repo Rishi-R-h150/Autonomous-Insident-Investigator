@@ -1,0 +1,74 @@
+groups:
+  - name: shop-slo
+    rules:
+      - alert: CheckoutHighErrorRate
+        expr: |
+          (sum(rate(http_requests_total{service="gateway",route="/checkout",status=~"5.."}[1m])) or vector(0))
+            / sum(rate(http_requests_total{service="gateway",route="/checkout"}[1m])) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+          service: checkout
+        annotations:
+          summary: Checkout error rate is above 5%
+          description: "Checkout error rate is {{ $value | humanizePercentage }} over the last minute."
+
+      - alert: CheckoutHighLatency
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service="gateway",route="/checkout"}[1m]))) > 2
+        for: 1m
+        labels:
+          severity: warning
+          service: checkout
+        annotations:
+          summary: Checkout p99 latency is above 2 s
+          description: "Checkout p99 latency is {{ $value | humanizeDuration }}."
+
+      - alert: PaymentsHighLatency
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service="payments",route="/charge"}[1m]))) > 1.5
+        for: 1m
+        labels:
+          severity: high
+          service: payments
+        annotations:
+          summary: Payments p99 latency is above 1.5 s (normal is about 0.5 s)
+          description: "Payments /charge p99 latency is {{ $value | humanizeDuration }}."
+
+      - alert: ServiceHighErrorRate
+        expr: |
+          sum by (service) (rate(http_requests_total{status=~"5.."}[1m]))
+            / sum by (service) (rate(http_requests_total[1m])) > 0.10
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "{{ $labels.service }} error rate is above 10%"
+          description: "{{ $labels.service }} returns 5xx for {{ $value | humanizePercentage }} of requests."
+
+      - alert: DatabasePoolSaturated
+        expr: max by (service) (db_pool_in_use / db_pool_size) > 0.9
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "{{ $labels.service }} DB connection pool is over 90% in use"
+          description: "{{ $labels.service }} pool usage is {{ $value | humanizePercentage }}."
+
+      - alert: DatabasePoolTimeouts
+        expr: sum by (service) (rate(db_pool_timeouts_total[1m])) > 0
+        for: 30s
+        labels:
+          severity: high
+        annotations:
+          summary: "{{ $labels.service }} requests are timing out waiting for a DB connection"
+          description: "{{ $value | humanize }} pool acquisition timeouts per second."
+
+      - alert: ServiceDown
+        expr: up{job="shop"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} is not responding to scrapes"
+          description: "Prometheus cannot scrape {{ $labels.instance }}."

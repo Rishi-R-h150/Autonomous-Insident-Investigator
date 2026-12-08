@@ -3,19 +3,20 @@
 A multi-agent platform that detects, investigates and diagnoses production incidents,
 then recommends a fix that waits for human approval.
 
-The full plan is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). **Current status: Phase 0
-(foundations).** The platform boots, Postgres and Redis run in Docker, the API exposes
-health checks, and `LLMClient` can call Gemini.
+The full plan is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). **Current status: Phase 1
+(fault sandbox and observability).** A seven-service shop runs under load with metrics,
+logs and traces in Grafana, and a fault injector breaks it on demand while recording the
+ground truth. The investigator agents arrive in Phase 2.
 
 ## Repository layout
 
 ```
-apps/api/            FastAPI gateway (health checks today)
+apps/api/            FastAPI gateway (health checks, alert webhook stub)
 packages/core/       aii_core: settings, structured logging, ID helpers
 packages/schemas/    aii_schemas: Incident, AgentTask, AgentFinding, Evidence, Diagnosis
 packages/llm/        aii_llm: provider-neutral LLMClient + Gemini provider
-sandbox/             Fault sandbox services (Phase 1)
-infrastructure/      Observability configs and migrations (Phase 1+)
+sandbox/             The shop: 7 services, fault injector, deploy registry, load generator
+infrastructure/      Collector, Prometheus, Alertmanager, Loki, Tempo, Grafana configs
 tests/unit/          Fast tests, no network
 tests/integration/   Postgres/Redis checks and the live Gemini smoke test
 docs/                Build plan and diagrams
@@ -33,9 +34,31 @@ docs/                Build plan and diagrams
 ```bash
 cp .env.example .env        # then set GEMINI_API_KEY
 make install                # uv sync + git hooks
-make up                     # Postgres, Redis and the API, waits until healthy
+make up                     # everything: platform, shop, observability, load
 make test                   # unit + integration tests
 ```
+
+`make up` starts about 20 containers. Then open:
+
+| What | URL |
+| --- | --- |
+| Grafana (Shop overview dashboard) | http://localhost:3000 |
+| Shop gateway | http://localhost:8080 |
+| Fault injector API | http://localhost:8090/docs |
+| Locust load generator | http://localhost:8089 |
+| Prometheus / Alertmanager | http://localhost:9090 / http://localhost:9093 |
+| Platform API | http://localhost:8000/docs |
+
+Break something and watch it:
+
+```bash
+make fault FAULT=connection_leak DURATION=180
+make faults-status
+```
+
+See [sandbox/README.md](sandbox/README.md) for the faults, telemetry and deploy registry.
+A file-by-file walkthrough for readers new to the code is in
+[docs/phase1/README.md](docs/phase1/README.md).
 
 Check the API:
 
@@ -49,7 +72,12 @@ curl localhost:8000/readyz    # {"status":"ok","checks":{"postgres":"ok","redis"
 | Target | What it does |
 | --- | --- |
 | `make install` | Install dependencies and pre-commit hooks |
-| `make up` / `make down` | Start or stop Postgres, Redis and the API |
+| `make up` / `make down` | Start or stop everything |
+| `make up-platform` | Start only Postgres, Redis and the API |
+| `make fault FAULT=… DURATION=…` | Inject a fault (`make faults` lists them) |
+| `make faults-status` | Recent faults with ground truth and recovery status |
+| `make deploy SERVICE=… VERSION=… CONFIG=…` | Deploy through the registry |
+| `make dashboards` | Regenerate Grafana dashboards |
 | `make test` | Run all tests; integration tests skip if services are down |
 | `make test-llm` | Call Gemini for real and log the tokens used (needs `GEMINI_API_KEY`) |
 | `make lint` | Ruff lint, format check and Pyright |
@@ -93,7 +121,7 @@ GitHub Actions runs on every push and pull request:
 
 - Ruff lint, format check and Pyright
 - pytest with real Postgres and Redis service containers
-- A Docker build of the API image
+- Docker builds of the API and sandbox images, and a Compose config check
 - A gitleaks scan of the full git history
 
 The live Gemini smoke test runs in CI only if you add a `GEMINI_API_KEY` repository secret.

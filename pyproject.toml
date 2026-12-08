@@ -8,6 +8,7 @@ dependencies = [
     "aii-api",
     "aii-core",
     "aii-llm",
+    "aii-sandbox",
     "aii-schemas",
 ]
 
@@ -15,18 +16,21 @@ dependencies = [
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*", "apps/*"]
+members = ["packages/*", "apps/*", "sandbox"]
 
 [tool.uv.sources]
 aii-core = { workspace = true }
 aii-schemas = { workspace = true }
 aii-llm = { workspace = true }
 aii-api = { workspace = true }
+aii-sandbox = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "aiosqlite>=0.22.1",
     "asyncpg-stubs>=0.32.0",
     "httpx>=0.29.0",
+    "locust>=2.48.0",
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
@@ -47,10 +51,10 @@ ignore = ["E501"]
 "tests/**" = ["S101", "S105", "S106"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["aii_core", "aii_schemas", "aii_llm", "aii_api"]
+known-first-party = ["aii_core", "aii_schemas", "aii_llm", "aii_api", "aii_sandbox"]
 
 [tool.pyright]
-include = ["packages", "apps", "tests"]
+include = ["packages", "apps", "sandbox", "infrastructure", "tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 venvPath = "."

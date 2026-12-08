@@ -1,0 +1,122 @@
+# The shop: seven services, their Postgres and Redis, the fault injector and load.
+x-shop-service: &shop-service
+  build:
+    context: ..
+    dockerfile: sandbox/Dockerfile
+  image: aii-sandbox:dev
+  restart: unless-stopped
+  environment: &shop-env
+    SERVICE_VERSION: v1.8.1
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    SHOP_DATABASE_URL: postgresql+asyncpg://shop:shop@shop-db:5432/shop
+    CART_REDIS_URL: redis://shop-redis:6379/0
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+  depends_on:
+    otel-collector:
+      condition: service_started
+
+services:
+  shop-db:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    ports:
+      - "${SHOP_DB_PORT:-5433}:5432"
+    volumes:
+      - shop-db-data:/var/lib/postgresql/data
+      - ../infrastructure/shop-db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  shop-redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.gateway:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${GATEWAY_PORT:-8080}:8000"
+
+  auth:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.auth:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  cart:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.cart:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      shop-redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  orders:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.orders:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      shop-db:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  inventory:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.inventory:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  payments:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.payments:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      shop-db:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  provider-mock:
+    <<: *shop-service
+    command: ["uvicorn", "aii_sandbox.services.provider_mock:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  fault-injector:
+    <<: *shop-service
+    command: ["uvicorn", "--factory", "aii_sandbox.fault_injector.app:create_app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *shop-env
+      CONTROL_DATABASE_URL: postgresql+asyncpg://shop:shop@shop-db:5432/control
+      PROMETHEUS_URL: http://prometheus:9090
+      SANDBOX_GIT_SHA: ${SANDBOX_GIT_SHA:-}
+    ports:
+      - "${FAULT_INJECTOR_PORT:-8090}:8000"
+    depends_on:
+      shop-db:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  loadgen:
+    image: locustio/locust:2.48.0
+    command: ["-f", "/mnt/locust/locustfile.py", "--host", "http://gateway:8000", "--users", "${LOAD_USERS:-20}", "--spawn-rate", "5", "--autostart"]
+    volumes:
+      - ./loadgen:/mnt/locust:ro
+    ports:
+      - "${LOCUST_PORT:-8089}:8089"
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+volumes:
+  shop-db-data:

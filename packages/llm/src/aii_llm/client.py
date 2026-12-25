@@ -25,15 +25,18 @@ from aii_llm.errors import LLMConfigError, LLMOutputError, LLMRetryableError
 from aii_llm.ledger import TokenLedger
 from aii_llm.provider import LLMProvider
 from aii_llm.types import (
+    ConversationItem,
     LLMRequest,
     LLMResponse,
     Message,
     ReasoningEffort,
     Role,
     StructuredResponse,
+    ToolMode,
+    ToolSpec,
 )
 
-Prompt = str | Sequence[Message]
+Prompt = str | Sequence[ConversationItem]
 
 
 class LLMClient:
@@ -97,6 +100,37 @@ class LLMClient:
             temperature=temperature,
             reasoning_effort=reasoning_effort,
             cached_content=cached_content,
+        )
+        return await self._call(request, agent=agent)
+
+    async def generate_turn(
+        self,
+        messages: Sequence[ConversationItem],
+        *,
+        tools: Sequence[ToolSpec],
+        agent: str = "unknown",
+        system: str | None = None,
+        tool_mode: ToolMode = "auto",
+        max_output_tokens: int | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
+    ) -> LLMResponse:
+        """One turn of a tool-using conversation.
+
+        The response carries ``text`` and/or ``tool_calls``. Append
+        ``response.model_turn`` and then a ``ToolResults`` before the next turn.
+        The caller runs the tools: nothing is executed automatically.
+        """
+        request = replace(
+            self._build_request(
+                messages,
+                system=system,
+                max_output_tokens=max_output_tokens,
+                temperature=None,
+                reasoning_effort=reasoning_effort,
+                cached_content=None,
+            ),
+            tools=tuple(tools),
+            tool_mode=tool_mode,
         )
         return await self._call(request, agent=agent)
 
@@ -221,5 +255,6 @@ class LLMClient:
             latency_ms=round(response.latency_ms, 1),
             attempts=attempts,
             finish_reason=response.finish_reason,
+            tool_calls=len(response.tool_calls),
         )
         return response

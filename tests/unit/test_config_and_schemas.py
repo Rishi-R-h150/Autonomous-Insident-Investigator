@@ -5,7 +5,15 @@ from pydantic import ValidationError
 
 from aii_core.config import Settings
 from aii_core.ids import IdPrefix, new_id
-from aii_schemas import AgentFinding, Diagnosis, Incident, Severity
+from aii_schemas import (
+    AgentFinding,
+    Diagnosis,
+    FaultCategory,
+    Incident,
+    InvestigationRun,
+    RunStatus,
+    Severity,
+)
 
 NOW = datetime(2026, 11, 28, 10, 30, tzinfo=UTC)
 
@@ -90,14 +98,68 @@ def test_finding_requires_evidence_and_valid_refs() -> None:
         )
 
 
-def test_schemas_reject_unknown_fields() -> None:
+def _diagnosis(**overrides: object) -> dict[str, object]:
+    evd = new_id(IdPrefix.EVIDENCE)
+    data: dict[str, object] = {
+        "incident_id": "INC-2026-001",
+        "suspected_service": "payments",
+        "fault_category": "resource_exhaustion",
+        "root_cause": "Payments leaks DB connections",
+        "root_cause_refs": [evd],
+        "summary": "Pool exhausted",
+        "claims": [{"statement": "Pool at 50/50", "evidence_refs": [evd]}],
+        "confidence_inputs": {
+            "independent_sources": 2,
+            "mechanism_observed": True,
+            "alternatives_contradicted": False,
+        },
+    }
+    data.update(overrides)
+    return data
+
+
+def test_diagnosis_v2_validates_and_lists_citations() -> None:
+    d = Diagnosis.model_validate(_diagnosis())
+    assert d.fault_category == FaultCategory.RESOURCE_EXHAUSTION
+    assert d.cited_ids() == set(d.root_cause_refs)
+    assert d.alternatives == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"made_up_field": 1},
+        {"claims": []},
+        {"root_cause_refs": []},
+        {"fault_category": "gremlins"},
+        {"claims": [{"statement": "x", "evidence_refs": ["evd_not-an-id"]}]},
+        {"claims": [{"statement": "x", "evidence_refs": []}]},
+    ],
+)
+def test_diagnosis_rejects_bad_input(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        Diagnosis.model_validate(
-            {
-                "incident_id": "INC-2026-001",
-                "root_cause": "x",
-                "summary": "y",
-                "evidence_refs": [new_id(IdPrefix.EVIDENCE)],
-                "made_up_field": 1,
-            }
-        )
+        Diagnosis.model_validate(_diagnosis(**overrides))
+
+
+def test_investigation_run_round_trips() -> None:
+    incident = Incident(
+        incident_id="INC-2026-001",
+        service="checkout",
+        severity=Severity.CRITICAL,
+        title="t",
+        started_at=NOW,
+    )
+    run = InvestigationRun(
+        investigation_id=new_id(IdPrefix.INVESTIGATION),
+        incident=incident,
+        status=RunStatus.COMPLETED,
+        stop_reason="model_finished",
+        window_start=NOW,
+        window_end=NOW,
+        diagnosis=Diagnosis.model_validate(_diagnosis()),
+        started_at=NOW,
+        finished_at=NOW,
+    )
+    again = InvestigationRun.model_validate_json(run.model_dump_json())
+    assert again == run
+    assert again.duration_s == 0

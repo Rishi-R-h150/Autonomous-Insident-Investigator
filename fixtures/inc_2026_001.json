@@ -1,0 +1,15 @@
+{
+  "incident_id": "INC-2026-001",
+  "service": "checkout",
+  "severity": "critical",
+  "title": "Checkout error rate is above 5%",
+  "started_at": "2026-11-28T10:30:00Z",
+  "metrics": {
+    "checkout_error_ratio": 0.284,
+    "checkout_p99_seconds": 4.8
+  },
+  "labels": {
+    "alertname": "CheckoutHighErrorRate",
+    "severity": "critical"
+  }
+}

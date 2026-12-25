@@ -55,6 +55,16 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --frozen
+      - name: Start the S3-compatible evidence store
+        run: |
+          docker run -d --name s3 -p 8333:8333 \
+            -v "$PWD/infrastructure/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro" \
+            chrislusf/seaweedfs:3.97 server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -volume.max=10
+          for i in $(seq 1 60); do
+            docker exec s3 wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null 2>&1 && break
+            sleep 1
+          done
+      - run: uv run alembic upgrade head
       - run: uv run pytest
       - name: Gemini smoke test (only when the GEMINI_API_KEY secret is set)
         env:

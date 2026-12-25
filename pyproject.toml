@@ -5,9 +5,13 @@ description = "Multi-agent platform that investigates production incidents."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "aii-agents",
     "aii-api",
     "aii-core",
+    "aii-eval",
+    "aii-evidence",
     "aii-llm",
+    "aii-mcp",
     "aii-sandbox",
     "aii-schemas",
 ]
@@ -16,7 +20,7 @@ dependencies = [
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*", "apps/*", "sandbox"]
+members = ["packages/*", "apps/*", "sandbox", "mcp_servers", "evaluation"]
 
 [tool.uv.sources]
 aii-core = { workspace = true }
@@ -24,11 +28,16 @@ aii-schemas = { workspace = true }
 aii-llm = { workspace = true }
 aii-api = { workspace = true }
 aii-sandbox = { workspace = true }
+aii-mcp = { workspace = true }
+aii-evidence = { workspace = true }
+aii-agents = { workspace = true }
+aii-eval = { workspace = true }
 
 [dependency-groups]
 dev = [
     "aiosqlite>=0.22.1",
     "asyncpg-stubs>=0.32.0",
+    "boto3-stubs[s3]>=1.44.23",
     "httpx>=0.29.0",
     "locust>=2.48.0",
     "pre-commit>=4.7.0",
@@ -48,13 +57,13 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "PT", "N"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "ASYNC240"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["aii_core", "aii_schemas", "aii_llm", "aii_api", "aii_sandbox"]
+known-first-party = ["aii_core", "aii_schemas", "aii_llm", "aii_api", "aii_sandbox", "aii_mcp", "aii_evidence", "aii_agents", "aii_eval"]
 
 [tool.pyright]
-include = ["packages", "apps", "sandbox", "infrastructure", "tests"]
+include = ["packages", "apps", "sandbox", "mcp_servers", "evaluation", "infrastructure", "tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 venvPath = "."

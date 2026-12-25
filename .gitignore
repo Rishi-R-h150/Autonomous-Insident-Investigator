@@ -22,3 +22,6 @@ htmlcov/
 
 # Local documentation. docs/BUILD_PLAN.md is already tracked and stays in git.
 docs/
+
+# Local run artifacts (run reports, eval results, local blobs)
+var/

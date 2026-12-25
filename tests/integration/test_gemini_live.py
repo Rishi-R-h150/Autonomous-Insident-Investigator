@@ -8,7 +8,17 @@ from pydantic import BaseModel
 
 from aii_core import configure_logging
 from aii_core.config import Settings
-from aii_llm import LLMClient
+from aii_core.ids import IdPrefix, new_id
+from aii_llm import (
+    ConversationItem,
+    LLMClient,
+    Message,
+    Role,
+    ToolResult,
+    ToolResults,
+    ToolSpec,
+)
+from aii_schemas import Diagnosis
 
 pytestmark = pytest.mark.llm
 
@@ -51,3 +61,45 @@ async def test_gemini_structured_call(client: LLMClient) -> None:
     assert result.parsed.category == "timeout"
     assert 0.0 <= result.parsed.confidence <= 1.0
     print(f"\nmodel={result.response.model} tokens={result.response.usage}")
+
+
+async def test_gemini_tool_turn_round_trips_with_thought_signatures(client: LLMClient) -> None:
+    """Phase 2 risk check: a tool call, our result, then a follow-up turn that uses it."""
+    spec = ToolSpec(
+        name="get_pool_usage",
+        description="Return DB connection pool usage for a service.",
+        parameters={
+            "type": "object",
+            "properties": {"service": {"type": "string"}},
+            "required": ["service"],
+        },
+    )
+    messages: list[ConversationItem] = [
+        Message(Role.USER, "How many DB connections is the payments service using? Use the tool.")
+    ]
+    first = await client.generate_turn(messages, tools=[spec], agent="smoke-test")
+    assert first.tool_calls, f"expected a tool call, got text: {first.text!r}"
+    call = first.tool_calls[0]
+    assert call.name == "get_pool_usage"
+    messages += [
+        first.model_turn,
+        ToolResults(
+            results=(ToolResult(call=call, content={"in_use": 50, "size": 50, "waiting": 13}),)
+        ),
+    ]
+    second = await client.generate_turn(messages, tools=[spec], agent="smoke-test")
+    assert "50" in second.text
+    print(f"\nmodel={second.model} tokens={client.ledger.total}")
+
+
+async def test_gemini_accepts_the_diagnosis_schema(client: LLMClient) -> None:
+    evd = new_id(IdPrefix.EVIDENCE)
+    result = await client.generate_structured(
+        Diagnosis,
+        f"Incident INC-2026-001. Evidence {evd}: payments DB pool 50/50 in use, 662 connection "
+        "acquisition timeouts since 08:39Z, version v1.9.0 deployed at 08:39Z with pool size "
+        f"unchanged. Write the diagnosis citing only {evd}.",
+        agent="smoke-test",
+    )
+    assert result.parsed.suspected_service == "payments"
+    assert result.parsed.cited_ids() == {evd}

@@ -19,6 +19,7 @@ from aii_llm import (
     Role,
 )
 from aii_llm.gemini import GeminiProvider
+from aii_llm.schema import plain_schema
 
 
 class Answer(BaseModel):
@@ -93,7 +94,7 @@ def test_build_config_maps_neutral_options() -> None:
     )
     assert config.system_instruction == "sys"
     assert config.response_mime_type == "application/json"
-    assert config.response_json_schema == Answer.model_json_schema()
+    assert config.response_json_schema == plain_schema(Answer.model_json_schema())
     assert config.max_output_tokens == 256
     assert config.thinking_config is not None
     assert config.thinking_config.thinking_level == types.ThinkingLevel.LOW

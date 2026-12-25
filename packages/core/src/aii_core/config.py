@@ -37,6 +37,30 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=8192, gt=0)
     llm_reasoning_effort: ReasoningEffort | None = None
 
+    # Telemetry backends the MCP servers read from.
+    prometheus_url: str = "http://localhost:9090"
+    loki_url: str = "http://localhost:3100"
+
+    # Evidence store blobs: any S3-compatible store (SeaweedFS locally).
+    s3_endpoint: str = "http://localhost:8333"
+    s3_access_key: str = "aii"
+    s3_secret_key: SecretStr = SecretStr("aii-secret")
+    s3_region: str = "us-east-1"
+    evidence_bucket: str = "evidence"
+
+    # Sandbox control plane, used only by the evaluation harness.
+    fault_injector_url: str = "http://localhost:8090"
+
+    # Investigation budgets.
+    investigation_max_turns: int = Field(default=8, ge=1, le=50)
+    investigation_max_tool_calls: int = Field(default=12, ge=1, le=100)
+    investigation_max_prompt_tokens: int = Field(default=30_000, ge=1_000)
+    investigation_timeout_s: float = Field(default=300.0, gt=0)
+    tool_timeout_s: float = Field(default=20.0, gt=0)
+    investigation_reasoning_effort: ReasoningEffort | None = "medium"
+    finalize_reasoning_effort: ReasoningEffort | None = "low"
+    runs_dir: str = "var/runs"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "aii",
+      "credentials": [{"accessKey": "aii", "secretKey": "aii-secret"}],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

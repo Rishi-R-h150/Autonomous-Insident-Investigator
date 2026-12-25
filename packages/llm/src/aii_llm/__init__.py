@@ -12,16 +12,24 @@ from aii_llm.errors import (
 from aii_llm.ledger import TokenLedger
 from aii_llm.provider import LLMProvider
 from aii_llm.types import (
+    ConversationItem,
     LLMRequest,
     LLMResponse,
     Message,
+    ModelTurn,
     ReasoningEffort,
     Role,
     StructuredResponse,
     TokenUsage,
+    ToolCall,
+    ToolMode,
+    ToolResult,
+    ToolResults,
+    ToolSpec,
 )
 
 __all__ = [
+    "ConversationItem",
     "LLMBlockedError",
     "LLMClient",
     "LLMConfigError",
@@ -33,9 +41,15 @@ __all__ = [
     "LLMResponse",
     "LLMRetryableError",
     "Message",
+    "ModelTurn",
     "ReasoningEffort",
     "Role",
     "StructuredResponse",
     "TokenLedger",
     "TokenUsage",
+    "ToolCall",
+    "ToolMode",
+    "ToolResult",
+    "ToolResults",
+    "ToolSpec",
 ]

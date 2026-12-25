@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install up up-platform urls down logs ps test test-unit test-llm lint fmt typecheck \
-	check seed secrets clean faults fault faults-status revert deploy deployments dashboards
+	check seed secrets clean faults fault faults-status revert deploy deployments dashboards \
+	migrate migration investigate eval eval-leak evidence
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -13,10 +14,12 @@ GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
 
 up: ## Start everything (platform, sandbox, observability, load) and wait until healthy
 	SANDBOX_GIT_SHA=$(GIT_SHA) docker compose up -d --build --wait
+	@$(MAKE) --no-print-directory migrate
 	@$(MAKE) --no-print-directory urls
 
 up-platform: ## Start only the platform: Postgres, Redis and the API
-	docker compose up -d --build --wait postgres redis api
+	docker compose up -d --build --wait postgres redis s3 api
+	@$(MAKE) --no-print-directory migrate
 
 urls: ## Print the local URLs
 	@echo "Grafana         http://localhost:3000"
@@ -82,6 +85,26 @@ deploy: ## Deploy a service: make deploy SERVICE=payments VERSION=v1.9.1 CONFIG=
 
 deployments: ## Show the deploy registry history
 	uv run faults deployments
+
+migrate: ## Apply database migrations (Alembic)
+	uv run alembic upgrade head
+
+migration: ## Create a migration: make migration MSG="add investigations table"
+	uv run alembic revision -m "$(MSG)"
+
+INCIDENT ?= fixtures/inc_2026_001.json
+
+investigate: ## Investigate an incident: make investigate INCIDENT=fixtures/inc_2026_001.json
+	uv run investigate --incident $(INCIDENT)
+
+eval: ## Run every fault through the investigator once and score it (~30 min)
+	uv run evaluate --keep-going
+
+eval-leak: ## Exit-criteria run: connection_leak five times
+	uv run evaluate --fault connection_leak --repeat 5 --keep-going
+
+evidence: ## Show a stored piece of evidence: make evidence ID=evd_...
+	uv run python -m aii_evidence.show $(ID)
 
 dashboards: ## Regenerate Grafana dashboard JSON
 	uv run python infrastructure/grafana/build_dashboards.py

@@ -2,11 +2,17 @@
 
 This is the only module that imports the SDK. Everything else talks to
 ``LLMProvider`` so the model can be swapped later.
+
+Tool calling notes:
+- Automatic function calling is off: the caller runs every tool itself.
+- Model turns are replayed from the raw ``Content`` Gemini returned, which keeps
+  the ``thought_signature``s Gemini requires on the next request.
 """
 
 from __future__ import annotations
 
 import time
+import uuid
 from typing import Final
 
 import httpx
@@ -21,7 +27,18 @@ from aii_llm.errors import (
     LLMRequestError,
     LLMRetryableError,
 )
-from aii_llm.types import LLMRequest, LLMResponse, ReasoningEffort, TokenUsage
+from aii_llm.schema import plain_schema
+from aii_llm.types import (
+    ConversationItem,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    ModelTurn,
+    ReasoningEffort,
+    TokenUsage,
+    ToolCall,
+    ToolResults,
+)
 
 _RETRYABLE_STATUS: Final = frozenset({408, 429})
 
@@ -48,6 +65,45 @@ _SAFETY_CATEGORIES: Final = (
     types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
     types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
 )
+
+
+def to_contents(messages: tuple[ConversationItem, ...]) -> list[types.Content]:
+    """Translate a provider-neutral conversation into Gemini ``Content``s."""
+    contents: list[types.Content] = []
+    for item in messages:
+        if isinstance(item, Message):
+            contents.append(types.Content(role=item.role.value, parts=[types.Part(text=item.text)]))
+        elif isinstance(item, ModelTurn):
+            if isinstance(item.raw, types.Content):
+                contents.append(item.raw)  # exact replay keeps thought signatures
+                continue
+            parts: list[types.Part] = [types.Part(text=item.text)] if item.text else []
+            parts.extend(
+                types.Part(
+                    function_call=types.FunctionCall(
+                        id=call.provider_id, name=call.name, args=call.args
+                    )
+                )
+                for call in item.tool_calls
+            )
+            contents.append(types.Content(role="model", parts=parts))
+        elif isinstance(item, ToolResults):
+            contents.append(
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part(
+                            function_response=types.FunctionResponse(
+                                id=result.call.provider_id,
+                                name=result.call.name,
+                                response=result.content,
+                            )
+                        )
+                        for result in item.results
+                    ],
+                )
+            )
+    return contents
 
 
 class GeminiProvider:
@@ -93,7 +149,28 @@ class GeminiProvider:
         )
         if request.response_schema is not None:
             config.response_mime_type = "application/json"
-            config.response_json_schema = request.response_schema.model_json_schema()
+            config.response_json_schema = plain_schema(request.response_schema.model_json_schema())
+        if request.tools:
+            config.tools = [
+                types.Tool(
+                    function_declarations=[
+                        types.FunctionDeclaration(
+                            name=spec.name,
+                            description=spec.description,
+                            parameters_json_schema=plain_schema(spec.parameters),
+                        )
+                        for spec in request.tools
+                    ]
+                )
+            ]
+            config.automatic_function_calling = types.AutomaticFunctionCallingConfig(disable=True)
+            config.tool_config = types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(
+                    mode=types.FunctionCallingConfigMode.AUTO
+                    if request.tool_mode == "auto"
+                    else types.FunctionCallingConfigMode.NONE
+                )
+            )
         if request.reasoning_effort is not None:
             config.thinking_config = types.ThinkingConfig(
                 thinking_level=_EFFORT_TO_LEVEL[request.reasoning_effort]
@@ -106,14 +183,12 @@ class GeminiProvider:
         return config
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
-        contents = [
-            types.Content(role=m.role.value, parts=[types.Part(text=m.text)])
-            for m in request.messages
-        ]
         started = time.perf_counter()
         try:
             raw = await self._client.aio.models.generate_content(
-                model=self._model, contents=contents, config=self.build_config(request)
+                model=self._model,
+                contents=to_contents(request.messages),
+                config=self.build_config(request),
             )
         except genai_errors.ServerError as exc:
             raise LLMRetryableError(f"Gemini server error {exc.code}: {exc.message}") from exc
@@ -140,14 +215,22 @@ class GeminiProvider:
         if finish in _BLOCKED_FINISH:
             raise LLMBlockedError(f"response blocked: {finish}")
 
-        text = "".join(
-            part.text
-            for part in (candidate.content.parts or [] if candidate and candidate.content else [])
-            if part.text and not part.thought
+        content = candidate.content if candidate is not None else None
+        parts = (content.parts or []) if content is not None else []
+        text = "".join(part.text for part in parts if part.text and not part.thought)
+        tool_calls = tuple(
+            ToolCall(
+                id=part.function_call.id or f"call_{uuid.uuid4().hex[:10]}",
+                name=part.function_call.name or "",
+                args=dict(part.function_call.args or {}),
+                provider_id=part.function_call.id,
+            )
+            for part in parts
+            if part.function_call is not None
         )
         if finish == types.FinishReason.MAX_TOKENS:
             raise LLMOutputError("response truncated at max_output_tokens", raw_text=text)
-        if not text.strip():
+        if not text.strip() and not tool_calls:
             raise LLMOutputError(f"empty response (finish_reason={finish})")
 
         meta = raw.usage_metadata
@@ -168,4 +251,6 @@ class GeminiProvider:
             usage=usage,
             finish_reason=finish.value if finish is not None else None,
             latency_ms=latency_ms,
+            tool_calls=tool_calls,
+            raw_turn=content,
         )

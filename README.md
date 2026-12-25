@@ -3,10 +3,11 @@
 A multi-agent platform that detects, investigates and diagnoses production incidents,
 then recommends a fix that waits for human approval.
 
-The full plan is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). **Current status: Phase 1
-(fault sandbox and observability).** A seven-service shop runs under load with metrics,
-logs and traces in Grafana, and a fault injector breaks it on demand while recording the
-ground truth. The investigator agents arrive in Phase 2.
+The full plan is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). **Current status: Phase 2
+(single-agent investigator).** A Gemini agent investigates an incident through two MCP
+servers (Prometheus and Loki), saves every tool result as evidence before it sees a summary,
+and returns a structured diagnosis in which every claim cites an evidence ID. An evaluation
+harness injects each fault into the Phase 1 shop and scores the agent against ground truth.
 
 ## Repository layout
 
@@ -14,9 +15,14 @@ ground truth. The investigator agents arrive in Phase 2.
 apps/api/            FastAPI gateway (health checks, alert webhook stub)
 packages/core/       aii_core: settings, structured logging, ID helpers
 packages/schemas/    aii_schemas: Incident, AgentTask, AgentFinding, Evidence, Diagnosis
-packages/llm/        aii_llm: provider-neutral LLMClient + Gemini provider
+packages/llm/        aii_llm: provider-neutral LLMClient (text, JSON, tool calling) + Gemini
+packages/evidence/   aii_evidence: evidence store (Postgres row + S3 blob, SHA-256 checked)
+packages/agents/     aii_agents: tool bridge, investigator loop, citation check, `investigate`
+mcp_servers/         aii_mcp: Prometheus and Loki MCP servers (8 read-only tools)
+evaluation/          aii_eval: fault -> alert -> incident -> investigation -> score (`evaluate`)
+fixtures/            Example incident (INC-2026-001)
 sandbox/             The shop: 7 services, fault injector, deploy registry, load generator
-infrastructure/      Collector, Prometheus, Alertmanager, Loki, Tempo, Grafana configs
+infrastructure/      Collector, Prometheus, Alertmanager, Loki, Tempo, Grafana, S3 configs; migrations
 tests/unit/          Fast tests, no network
 tests/integration/   Postgres/Redis checks and the live Gemini smoke test
 docs/                Build plan and diagrams
@@ -58,7 +64,34 @@ make faults-status
 
 See [sandbox/README.md](sandbox/README.md) for the faults, telemetry and deploy registry.
 A file-by-file walkthrough for readers new to the code is in
-[docs/phase1/README.md](docs/phase1/README.md).
+[docs/phase1/README.md](docs/phase1/README.md) and
+[docs/phase2/README.md](docs/phase2/README.md).
+
+## Running an investigation
+
+The agent needs `GEMINI_API_KEY` in `.env` and the stack from `make up`. Break the shop,
+wait about a minute for the alert, then investigate:
+
+```bash
+make fault FAULT=connection_leak DURATION=300
+make investigate                      # uses fixtures/inc_2026_001.json, started 2 minutes ago
+make evidence ID=evd_...              # open any evidence ID the diagnosis cites
+```
+
+The run prints the diagnosis (suspected service, fault category, root cause, claims with
+their evidence IDs), the tool calls and the token totals, and saves the full record to
+`var/runs/<investigation_id>.json`. See [packages/agents/README.md](packages/agents/README.md)
+for how the loop, budgets and citation check work.
+
+## Evaluating the investigator
+
+```bash
+make eval        # every fault once (~30 min): inject, wait for the alert, investigate, score
+make eval-leak   # the Phase 2 exit criterion: connection_leak five times
+```
+
+A run passes when the diagnosis names the right service and fault category and every
+citation is valid. Results go to `var/eval/<timestamp>.jsonl` and a table on screen.
 
 Check the API:
 
@@ -73,7 +106,11 @@ curl localhost:8000/readyz    # {"status":"ok","checks":{"postgres":"ok","redis"
 | --- | --- |
 | `make install` | Install dependencies and pre-commit hooks |
 | `make up` / `make down` | Start or stop everything |
-| `make up-platform` | Start only Postgres, Redis and the API |
+| `make up-platform` | Start only Postgres, Redis, the S3 store and the API |
+| `make migrate` | Apply database migrations (also run by `make up`) |
+| `make investigate INCIDENT=…` | Run the investigator on an incident file |
+| `make evidence ID=evd_…` | Show a stored piece of evidence and the summary the model saw |
+| `make eval` / `make eval-leak` | Score the investigator against injected faults |
 | `make fault FAULT=… DURATION=…` | Inject a fault (`make faults` lists them) |
 | `make faults-status` | Recent faults with ground truth and recovery status |
 | `make deploy SERVICE=… VERSION=… CONFIG=…` | Deploy through the registry |
@@ -120,7 +157,7 @@ print(result.parsed.root_cause, client.ledger.by_agent())
 GitHub Actions runs on every push and pull request:
 
 - Ruff lint, format check and Pyright
-- pytest with real Postgres and Redis service containers
+- pytest with real Postgres, Redis and S3 containers, after applying migrations
 - Docker builds of the API and sandbox images, and a Compose config check
 - A gitleaks scan of the full git history
 

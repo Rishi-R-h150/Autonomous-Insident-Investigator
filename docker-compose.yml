@@ -35,6 +35,21 @@ services:
       timeout: 3s
       retries: 20
 
+  # S3-compatible blob store for the evidence store (MinIO no longer publishes images).
+  s3:
+    image: chrislusf/seaweedfs:3.97
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=20"]
+    ports:
+      - "${S3_PORT:-8333}:8333"
+    volumes:
+      - s3-data:/data
+      - ./infrastructure/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   api:
     build:
       context: .
@@ -60,3 +75,4 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  s3-data:

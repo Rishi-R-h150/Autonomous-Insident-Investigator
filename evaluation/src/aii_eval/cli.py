@@ -108,7 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     configure_logging(settings.log_level, json=settings.log_json)
     try:
-        LLMClient.from_settings(settings)  # fail fast, before injecting any fault
+        # Fail fast, before injecting any fault.
+        asyncio.run(LLMClient.from_settings(settings).ensure_ready())
     except LLMConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

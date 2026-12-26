@@ -63,7 +63,23 @@ class LLMClient:
 
     @classmethod
     def from_settings(cls, settings: Settings, *, ledger: TokenLedger | None = None) -> LLMClient:
-        """Build a Gemini-backed client from application settings."""
+        """Build a client for the provider named by ``settings.llm_provider``."""
+        if settings.llm_provider == "local":
+            from aii_llm.openai_compat import OpenAICompatProvider
+
+            return cls(
+                OpenAICompatProvider(
+                    base_url=settings.local_llm_base_url,
+                    model=settings.local_llm_model,
+                    timeout_s=settings.local_llm_timeout_s,
+                    thinking_tokens=settings.local_llm_thinking_tokens,
+                ),
+                max_retries=settings.llm_max_retries,
+                default_max_output_tokens=settings.local_llm_max_output_tokens,
+                default_reasoning_effort=settings.llm_reasoning_effort,
+                ledger=ledger,
+            )
+
         from aii_llm.gemini import GeminiProvider
 
         if settings.gemini_api_key is None or not settings.gemini_api_key.get_secret_value():
@@ -80,6 +96,15 @@ class LLMClient:
             default_reasoning_effort=settings.llm_reasoning_effort,
             ledger=ledger,
         )
+
+    async def ensure_ready(self) -> None:
+        """Check the provider before slow work starts. Raises ``LLMConfigError``.
+
+        Only providers that define ``ensure_ready`` are checked (the local server).
+        """
+        check = getattr(self.provider, "ensure_ready", None)
+        if check is not None:
+            await check()
 
     async def generate(
         self,

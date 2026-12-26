@@ -18,7 +18,7 @@ from aii_agents.budget import InvestigationBudget
 from aii_agents.citations import check_citations
 from aii_agents.investigator import Investigator
 from aii_evidence import EvidenceStore
-from aii_llm import LLMClient, LLMRequest, LLMRequestError, TokenUsage
+from aii_llm import LLMClient, LLMContextError, LLMRequest, LLMRequestError, TokenUsage
 from aii_llm.fake import FakeProvider, tool_call
 from aii_schemas import Diagnosis, Incident, RunStatus, Severity
 from tests.unit.conftest import envelope
@@ -284,6 +284,16 @@ async def test_unparseable_diagnosis_twice_fails(store: EvidenceStore) -> None:
         assert run.status == RunStatus.FAILED
         assert run.diagnosis is None
         assert "no valid diagnosis" in (run.error or "")
+
+
+async def test_a_full_context_window_still_gets_a_diagnosis(store: EvidenceStore) -> None:
+    async with make_bridge(store) as bridge:
+        script = [tool_call("get_error_logs"), LLMContextError("too long"), diagnosis_from]
+        agent, _ = investigator(script, bridge, store)
+        run = await agent.run(INCIDENT)
+    assert run.status is RunStatus.BUDGET_EXHAUSTED
+    assert run.stop_reason == "token_budget"
+    assert run.diagnosis is not None
 
 
 async def test_llm_error_in_the_loop_fails_the_run(store: EvidenceStore) -> None:

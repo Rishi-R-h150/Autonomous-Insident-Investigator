@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install up up-platform urls down logs ps test test-unit test-llm lint fmt typecheck \
 	check seed secrets clean faults fault faults-status revert deploy deployments dashboards \
-	migrate migration investigate eval eval-leak evidence
+	migrate migration investigate eval eval-leak evidence llm-serve llm-bench
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -45,8 +45,22 @@ test: ## Run all tests (integration tests skip if services are down)
 test-unit: ## Run unit tests only
 	uv run pytest tests/unit
 
-test-llm: ## Call Gemini for real (needs GEMINI_API_KEY)
+test-llm: ## Call real models (local needs llm-serve, Gemini needs GEMINI_API_KEY)
 	uv run pytest -m llm -o log_cli=true -o log_cli_level=INFO
+
+# Local model. The port, alias and context size match LOCAL_LLM_* in .env.example.
+# 9B instead: make llm-serve MODEL_NAME=qwen3.5-9b MODEL_FILE=$HOME/models/gguf/Qwen3.5-9B-Q4_K_M.gguf
+MODEL_FILE ?= $(HOME)/models/gguf/Qwen3.5-4B-Q4_K_M.gguf
+MODEL_NAME ?= qwen3.5-4b
+LLM_PORT ?= 8081
+LLM_CTX ?= 16384
+
+llm-serve: ## Serve the local model on port 8081 (Ctrl+C to stop)
+	llama-server -m "$(MODEL_FILE)" -a $(MODEL_NAME) --host 127.0.0.1 --port $(LLM_PORT) \
+		-c $(LLM_CTX) -np 1 -ngl all -fa on --cache-ram 1024 --ctx-checkpoints 8 --metrics
+
+llm-bench: ## Benchmark the local model (stop llm-serve first)
+	llama-bench -m "$(MODEL_FILE)" -ngl 99 -fa on -p 1024,4096 -n 128 -r 3 --delay 8
 
 lint: ## Lint, check formatting and type-check
 	uv run ruff check .

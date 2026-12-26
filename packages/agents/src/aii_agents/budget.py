@@ -20,10 +20,15 @@ class InvestigationBudget:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> InvestigationBudget:
+        max_prompt_tokens = settings.investigation_max_prompt_tokens
+        if settings.llm_provider == "local":
+            # The local context window holds the prompt and the answer together.
+            room = settings.local_llm_context_tokens - settings.local_llm_max_output_tokens
+            max_prompt_tokens = min(max_prompt_tokens, room)
         return cls(
             max_turns=settings.investigation_max_turns,
             max_tool_calls=settings.investigation_max_tool_calls,
-            max_prompt_tokens=settings.investigation_max_prompt_tokens,
+            max_prompt_tokens=max_prompt_tokens,
             timeout_s=settings.investigation_timeout_s,
             investigate_effort=settings.investigation_reasoning_effort,
             finalize_effort=settings.finalize_reasoning_effort,

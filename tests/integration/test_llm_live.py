@@ -1,6 +1,7 @@
-"""Calls the real Gemini API through LLMClient and logs the tokens used.
+"""Calls real models through LLMClient and logs the tokens used.
 
-Deselected by default. Run with `make test-llm` after setting GEMINI_API_KEY.
+Deselected by default. Run with `make test-llm`. Each test runs against the local model
+(needs `make llm-serve`) and Gemini (needs GEMINI_API_KEY), skipping whichever is missing.
 """
 
 import pytest
@@ -12,6 +13,7 @@ from aii_core.ids import IdPrefix, new_id
 from aii_llm import (
     ConversationItem,
     LLMClient,
+    LLMConfigError,
     Message,
     Role,
     ToolResult,
@@ -28,16 +30,19 @@ class Classification(BaseModel):
     confidence: float
 
 
-@pytest.fixture
-def client() -> LLMClient:
-    settings = Settings()
-    if settings.gemini_api_key is None or not settings.gemini_api_key.get_secret_value():
-        pytest.skip("GEMINI_API_KEY is not set")
+@pytest.fixture(params=["local", "gemini"])
+async def client(request: pytest.FixtureRequest) -> LLMClient:
+    settings = Settings().model_copy(update={"llm_provider": request.param})
     configure_logging("INFO")
-    return LLMClient.from_settings(settings)
+    try:
+        client = LLMClient.from_settings(settings)
+        await client.ensure_ready()
+    except LLMConfigError as exc:
+        pytest.skip(str(exc))
+    return client
 
 
-async def test_gemini_text_call_logs_tokens(client: LLMClient) -> None:
+async def test_text_call_logs_tokens(client: LLMClient) -> None:
     response = await client.generate(
         "Reply with exactly one word: pong", agent="smoke-test", max_output_tokens=1024
     )
@@ -49,7 +54,7 @@ async def test_gemini_text_call_logs_tokens(client: LLMClient) -> None:
     print(f"\nmodel={response.model} tokens={response.usage}")
 
 
-async def test_gemini_structured_call(client: LLMClient) -> None:
+async def test_structured_call(client: LLMClient) -> None:
     result = await client.generate_structured(
         Classification,
         "Classify this log line as one of: timeout, oom, auth, other. "
@@ -63,7 +68,7 @@ async def test_gemini_structured_call(client: LLMClient) -> None:
     print(f"\nmodel={result.response.model} tokens={result.response.usage}")
 
 
-async def test_gemini_tool_turn_round_trips_with_thought_signatures(client: LLMClient) -> None:
+async def test_tool_turn_round_trips_(client: LLMClient) -> None:
     """Phase 2 risk check: a tool call, our result, then a follow-up turn that uses it."""
     spec = ToolSpec(
         name="get_pool_usage",
@@ -92,7 +97,7 @@ async def test_gemini_tool_turn_round_trips_with_thought_signatures(client: LLMC
     print(f"\nmodel={second.model} tokens={client.ledger.total}")
 
 
-async def test_gemini_accepts_the_diagnosis_schema(client: LLMClient) -> None:
+async def test_accepts_the_diagnosis_schema(client: LLMClient) -> None:
     evd = new_id(IdPrefix.EVIDENCE)
     result = await client.generate_structured(
         Diagnosis,

@@ -19,6 +19,10 @@ class LLMRequestError(LLMError):
     """The provider rejected the request. Retrying the same request won't help."""
 
 
+class LLMContextError(LLMRequestError):
+    """The prompt is longer than the model's context window."""
+
+
 class LLMBlockedError(LLMError):
     """The provider's safety filters blocked the prompt or the response."""
 

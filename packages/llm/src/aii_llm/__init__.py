@@ -1,9 +1,10 @@
-"""Provider-neutral LLM client. Gemini is the default provider."""
+"""Provider-neutral LLM client, backed by a local model or Gemini."""
 
 from aii_llm.client import LLMClient
 from aii_llm.errors import (
     LLMBlockedError,
     LLMConfigError,
+    LLMContextError,
     LLMError,
     LLMOutputError,
     LLMRequestError,
@@ -33,6 +34,7 @@ __all__ = [
     "LLMBlockedError",
     "LLMClient",
     "LLMConfigError",
+    "LLMContextError",
     "LLMError",
     "LLMOutputError",
     "LLMProvider",

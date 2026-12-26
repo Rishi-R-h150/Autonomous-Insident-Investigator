@@ -25,6 +25,7 @@ from aii_evidence import EvidenceStore
 from aii_llm import (
     ConversationItem,
     LLMClient,
+    LLMContextError,
     LLMError,
     LLMOutputError,
     LLMResponse,
@@ -162,6 +163,9 @@ class Investigator:
                 )
         except TimeoutError:
             stop_reason = "timeout"
+        except LLMContextError as exc:
+            log.warning("context window full, finalizing early: %s", exc)
+            stop_reason = "token_budget"
         except LLMError as exc:
             return finish(RunStatus.FAILED, error=f"investigation failed: {exc}")
 

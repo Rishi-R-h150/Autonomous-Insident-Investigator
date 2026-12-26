@@ -36,6 +36,7 @@ async def investigate(
     if max_tool_calls is not None:
         budget = dataclasses.replace(budget, max_tool_calls=max_tool_calls)
     llm = LLMClient.from_settings(settings)
+    await llm.ensure_ready()
     store = EvidenceStore.from_settings(settings)
     try:
         await store.prepare()

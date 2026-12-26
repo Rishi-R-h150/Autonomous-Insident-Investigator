@@ -128,6 +128,7 @@ source = { editable = "packages/llm" }
 dependencies = [
     { name = "aii-core" },
     { name = "google-genai" },
+    { name = "httpx" },
     { name = "tenacity" },
 ]
 
@@ -135,6 +136,7 @@ dependencies = [
 requires-dist = [
     { name = "aii-core", editable = "packages/core" },
     { name = "google-genai", specifier = ">=3.6.1" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "tenacity", specifier = ">=9.1.4" },
 ]
 

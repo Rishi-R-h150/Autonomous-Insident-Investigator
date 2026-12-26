@@ -108,6 +108,7 @@ async def test_empty_prompt_is_rejected() -> None:
         await client.generate([])
 
 
-def test_from_settings_requires_an_api_key(settings: Settings) -> None:
+def test_from_settings_requires_an_api_key_for_gemini(settings: Settings) -> None:
+    gemini = settings.model_copy(update={"llm_provider": "gemini"})
     with pytest.raises(LLMConfigError, match="GEMINI_API_KEY"):
-        LLMClient.from_settings(settings)
+        LLMClient.from_settings(gemini)

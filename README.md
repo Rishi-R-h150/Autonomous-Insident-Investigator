@@ -4,8 +4,8 @@ A multi-agent platform that detects, investigates and diagnoses production incid
 then recommends a fix that waits for human approval.
 
 The full plan is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). **Current status: Phase 2
-(single-agent investigator).** A Gemini agent investigates an incident through two MCP
-servers (Prometheus and Loki), saves every tool result as evidence before it sees a summary,
+(single-agent investigator).** An agent, running on a local model or Gemini, investigates an
+incident through two MCP servers (Prometheus and Loki), saves every tool result as evidence before it sees a summary,
 and returns a structured diagnosis in which every claim cites an evidence ID. An evaluation
 harness injects each fault into the Phase 1 shop and scores the agent against ground truth.
 
@@ -15,7 +15,7 @@ harness injects each fault into the Phase 1 shop and scores the agent against gr
 apps/api/            FastAPI gateway (health checks, alert webhook stub)
 packages/core/       aii_core: settings, structured logging, ID helpers
 packages/schemas/    aii_schemas: Incident, AgentTask, AgentFinding, Evidence, Diagnosis
-packages/llm/        aii_llm: provider-neutral LLMClient (text, JSON, tool calling) + Gemini
+packages/llm/        aii_llm: provider-neutral LLMClient (text, JSON, tool calling): local or Gemini
 packages/evidence/   aii_evidence: evidence store (Postgres row + S3 blob, SHA-256 checked)
 packages/agents/     aii_agents: tool bridge, investigator loop, citation check, `investigate`
 mcp_servers/         aii_mcp: Prometheus and Loki MCP servers (8 read-only tools)
@@ -24,7 +24,7 @@ fixtures/            Example incident (INC-2026-001)
 sandbox/             The shop: 7 services, fault injector, deploy registry, load generator
 infrastructure/      Collector, Prometheus, Alertmanager, Loki, Tempo, Grafana, S3 configs; migrations
 tests/unit/          Fast tests, no network
-tests/integration/   Postgres/Redis checks and the live Gemini smoke test
+tests/integration/   Postgres/Redis checks and the live model smoke tests
 docs/                Build plan and diagrams
 ```
 
@@ -33,12 +33,14 @@ docs/                Build plan and diagrams
 - Python 3.12
 - [uv](https://docs.astral.sh/uv/) 0.12+
 - Docker with Compose v2
-- A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) (only for real LLM calls)
+- For real LLM calls, one of:
+  - llama.cpp (`brew install llama.cpp`) and a GGUF model, see [Local model](#local-model)
+  - a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
 
 ## Setup
 
 ```bash
-cp .env.example .env        # then set GEMINI_API_KEY
+cp .env.example .env        # local model by default; for Gemini set LLM_PROVIDER and the key
 make install                # uv sync + git hooks
 make up                     # everything: platform, shop, observability, load
 make test                   # unit + integration tests
@@ -67,9 +69,24 @@ A file-by-file walkthrough for readers new to the code is in
 [docs/phase1/README.md](docs/phase1/README.md) and
 [docs/phase2/README.md](docs/phase2/README.md).
 
+## Local model
+
+The agents use a local model by default, served by llama.cpp's OpenAI-compatible server.
+Download it once (2.7 GB), then keep the server running in its own terminal:
+
+```bash
+uvx --from huggingface_hub hf download lmstudio-community/Qwen3.5-4B-GGUF \
+  Qwen3.5-4B-Q4_K_M.gguf --local-dir ~/models/gguf
+make llm-serve
+```
+
+It listens on port 8081, because the shop gateway uses 8080. The `LOCAL_LLM_*` settings in
+`.env.example` must match the server's model name and context size. To use Gemini instead,
+set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY`.
+
 ## Running an investigation
 
-The agent needs `GEMINI_API_KEY` in `.env` and the stack from `make up`. Break the shop,
+The agent needs a model (above) and the stack from `make up`. Break the shop,
 wait about a minute for the alert, then investigate:
 
 ```bash
@@ -116,7 +133,8 @@ curl localhost:8000/readyz    # {"status":"ok","checks":{"postgres":"ok","redis"
 | `make deploy SERVICE=… VERSION=… CONFIG=…` | Deploy through the registry |
 | `make dashboards` | Regenerate Grafana dashboards |
 | `make test` | Run all tests; integration tests skip if services are down |
-| `make test-llm` | Call Gemini for real and log the tokens used (needs `GEMINI_API_KEY`) |
+| `make llm-serve` / `make llm-bench` | Serve or benchmark the local model |
+| `make test-llm` | Call the local model and Gemini for real, skipping whichever isn't set up |
 | `make lint` | Ruff lint, format check and Pyright |
 | `make fmt` | Auto-fix lint issues and format |
 | `make secrets` | Scan the repo for secrets with gitleaks |
@@ -124,7 +142,7 @@ curl localhost:8000/readyz    # {"status":"ok","checks":{"postgres":"ok","redis"
 
 ## Using the LLM client
 
-Agents call `LLMClient`, never the Gemini SDK directly. The client owns retries,
+Agents call `LLMClient`, never a provider or SDK directly. The client owns retries,
 structured-output validation, token accounting and logging.
 
 ```python

@@ -1,11 +1,12 @@
 [project]
 name = "aii-llm"
 version = "0.1.0"
-description = "Provider-neutral LLM client with a Gemini provider."
+description = "Provider-neutral LLM client with local-model and Gemini providers."
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "aii-core",
     "google-genai>=3.6.1",
+    "httpx>=0.28.1",
     "tenacity>=9.1.4",
 ]
 

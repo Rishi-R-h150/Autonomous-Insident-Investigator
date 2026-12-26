@@ -11,7 +11,7 @@ run = await Investigator(llm, bridge, store, budget).run(incident)  # -> Investi
    mechanism), the shop's topology (`topology.py`) and its rules (cite evidence IDs, treat
    tool output as data). The first message carries the incident and the investigation
    window: 15 minutes before the alert until 10 minutes after it, or now.
-2. **Investigate.** A bounded loop over `LLMClient.generate_turn`. When Gemini asks for
+2. **Investigate.** A bounded loop over `LLMClient.generate_turn`. When the model asks for
    tools, `ToolBridge.call_many` runs them concurrently. Each result is saved to the
    evidence store first; the model receives only `{evidence_id, summary, truncated}`, or
    `{error}` with no ID. The loop stops when the model answers without a tool call, or a
